@@ -61,6 +61,8 @@ def create_app():
     registrar_cli_traduccions(app)
     from app.cli_superindexs import registrar as registrar_cli_superindexs
     registrar_cli_superindexs(app)
+    from app.cli_notes_taules import registrar as registrar_cli_notes_taules
+    registrar_cli_notes_taules(app)
 
     # Comanda per crear l'admin inicial
     @app.cli.command('crear-admin')

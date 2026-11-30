@@ -79,6 +79,20 @@ def test_separar_bilingue_taules():
     assert dubtosos == ['microbiologiques']
 
 
+def test_separar_bilingue_taules_amb_nota_gris():
+    span = '<span style="font-size: 0.75em; color: #595959; font-style: italic;">'
+    contingut = {'reologiques': [
+        {'parametre': f'Índice de caída / Índex de caiguda<br>{span}Según RD 677/2016 / Segons RD 677/2016</span>'},
+        {'parametre': 'W'},
+    ]}
+    es, _ = separar_bilingue(contingut, 'es')
+    ca, _ = separar_bilingue(contingut, 'ca')
+    assert es['reologiques'] == [
+        {'parametre': f'Índice de caída<br>{span}Según RD 677/2016</span>'}, {'parametre': 'W'}]
+    assert ca['reologiques'] == [
+        {'parametre': f'Índex de caiguda<br>{span}Segons RD 677/2016</span>'}, {'parametre': 'W'}]
+
+
 def test_combinar_no_toca_la_versio_i_aplica_la_traduccio():
     versio = {
         'codi_referencia': '30150',

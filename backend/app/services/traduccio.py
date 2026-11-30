@@ -134,12 +134,31 @@ def separar_text(text, idioma):
     return resultat, dubtos
 
 
+_EMBOLCALL_RE = re.compile(r'^((?:<[^/>][^>]*>)*)(.*?)((?:</[^>]+>)*)$', re.DOTALL)
+
+
 def _separar_parametre(text, idioma):
-    """Paràmetre de taula: 'Humedad / Humitat'. Sense separador, igual en tots dos."""
+    """Paràmetre de taula: 'Humedad / Humitat'. Sense separador, igual en tots dos.
+
+    Es separa línia a línia: la nota gris de sota ('<span …>Según RD 677/2016 /
+    Segons RD 677/2016</span>') té el seu propi separador. Les línies es tornen
+    a unir amb <br> (l'editor de traduccions és un input d'una línia).
+    """
     if not text or not isinstance(text, str) or ' / ' not in text:
         return text
-    parts = text.split(' / ', 1)
-    return parts[0 if idioma == 'es' else 1].strip()
+    linies = []
+    for linia in _a_text_pla(text).split('\n'):
+        linia = linia.strip()
+        if not linia:
+            continue
+        obre, interior, tanca = _EMBOLCALL_RE.match(linia).groups()
+        if not (obre and tanca):
+            obre, interior, tanca = '', linia, ''   # sense embolcall complet: com abans
+        if ' / ' in interior:
+            parts = interior.split(' / ', 1)
+            interior = parts[0 if idioma == 'es' else 1].strip()
+        linies.append(f'{obre}{interior}{tanca}')
+    return '<br>'.join(linies)
 
 
 def _separar_valor(valor, idioma):
