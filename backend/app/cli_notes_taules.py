@@ -63,6 +63,37 @@ def _nota_es(parametre):
     return re.sub(r'<[^>]+>', '', linies[-1]).strip() if len(linies) > 1 else ''
 
 
+_SPAN_GRIS_RE = re.compile(r'(<span[^>]*#595959[^>]*>)(.*?)(</span>)', re.DOTALL)
+
+
+def _netejar(text):
+    return re.sub(r'<[^>]+>', '', text or '').replace('&nbsp;', ' ').strip()
+
+
+def _corregir_nota_bilingue(desat, orig, idioma):
+    """Fila retocada a mà on la nota gris encara és bilingüe ('Según … / Segons …').
+
+    Només es canvia el text de dins del span si coincideix exactament amb una
+    línia de nota de l'original; la resta del que hi ha desat no es toca.
+    Retorna el nou valor o None si no hi ha res a fer.
+    """
+    if not isinstance(desat, str):
+        return None
+    from app.services.traduccio import _a_text_pla
+    notes = {_netejar(l) for l in _a_text_pla(orig).split('\n')[1:]}
+    notes = {n for n in notes if ' / ' in n}
+
+    def substituir(m):
+        interior = _netejar(m.group(2))
+        if interior not in notes:
+            return m.group(0)
+        part = interior.split(' / ', 1)[0 if idioma == 'es' else 1].strip()
+        return f'{m.group(1)}{part}{m.group(3)}'
+
+    nou = _SPAN_GRIS_RE.sub(substituir, desat)
+    return nou if nou != desat else None
+
+
 def registrar(app):
     @app.cli.command('corregir-notes-taules')
     @click.option('--aplicar', is_flag=True, help='Desa els canvis. Sense això, només simula.')
@@ -105,6 +136,9 @@ def registrar(app):
                         if t.idioma in ('ca', 'es'):
                             bo = _separar_parametre(orig, t.idioma)
                             if desat == _separar_antic(orig, t.idioma) and desat != bo:
+                                canvis.append({'camp': camp, 'fila': i, 'abans': desat, 'despres': bo})
+                                fila['parametre'] = bo
+                            elif (bo := _corregir_nota_bilingue(desat, orig, t.idioma)):
                                 canvis.append({'camp': camp, 'fila': i, 'abans': desat, 'despres': bo})
                                 fila['parametre'] = bo
                         elif not _te_nota(desat):
