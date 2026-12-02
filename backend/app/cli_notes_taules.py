@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 import click
 from sqlalchemy.orm.attributes import flag_modified
 
+from app.services.pdf_generator import _starts_with_secondary_prefix
 from app.services.word_parser import SECONDARY_STYLE
 
 USUARI_CORRECCIO = 'correcció de notes de taula'
@@ -35,7 +36,16 @@ def _separar_antic(text, idioma):
 
 
 def _te_nota(parametre):
-    return isinstance(parametre, str) and '#595959' in parametre
+    """Nota gris sota el paràmetre: marcada pel parser Word (#595959) o, a les
+    fitxes fetes a la plataforma, una línia que comença per «Según / Segons…»
+    (la mateixa regla que pinta la nota de gris al PDF)."""
+    if not isinstance(parametre, str):
+        return False
+    if '#595959' in parametre:
+        return True
+    from app.services.traduccio import _a_text_pla
+    linies = [l for l in _a_text_pla(parametre).split('\n') if l.strip()]
+    return any(_starts_with_secondary_prefix(l) for l in linies[1:])
 
 
 # Nota «Según RD 677/2016» a en/pt/it (decisió de l'usuari: text fix, estat es manté)
@@ -57,7 +67,8 @@ def registrar(app):
     @app.cli.command('corregir-notes-taules')
     @click.option('--aplicar', is_flag=True, help='Desa els canvis. Sense això, només simula.')
     @click.option('--copia', default=None, help='Fitxer JSON de còpia de seguretat (per defecte a /tmp).')
-    def corregir_notes_taules(aplicar, copia):
+    @click.option('--art-codi', default=None, help='Només aquesta fitxa, amb el detall de cada fila.')
+    def corregir_notes_taules(aplicar, copia, art_codi):
         """Separa bé les notes grises dels paràmetres de taula a les traduccions ca/es."""
         from app import db
         from app.models import FitxaTecnica, VersioFitxa, TraduccioVersio
@@ -69,7 +80,10 @@ def registrar(app):
         registre, revisar = [], []
         n_trad = n_files = 0
 
-        for f in FitxaTecnica.query.order_by(FitxaTecnica.art_codi):
+        fitxes = FitxaTecnica.query.order_by(FitxaTecnica.art_codi)
+        if art_codi:
+            fitxes = fitxes.filter_by(art_codi=art_codi)
+        for f in fitxes:
             v = VersioFitxa.query.filter_by(fitxa_id=f.id, activa=True).first()
             if not v or not v.contingut:
                 continue
@@ -85,6 +99,9 @@ def registrar(app):
                         if not _te_nota(orig):
                             continue
                         desat = fila.get('parametre')
+                        if art_codi:
+                            click.echo(f'{camp} fila {i + 1} [{t.idioma}, {t.estat}]\n'
+                                       f'  original: {orig!r}\n  desat:    {desat!r}')
                         if t.idioma in ('ca', 'es'):
                             bo = _separar_parametre(orig, t.idioma)
                             if desat == _separar_antic(orig, t.idioma) and desat != bo:
