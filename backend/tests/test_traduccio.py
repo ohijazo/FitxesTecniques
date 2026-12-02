@@ -79,6 +79,18 @@ def test_separar_bilingue_taules():
     assert dubtosos == ['microbiologiques']
 
 
+def test_separar_text_amb_nota_gris_bilingue_dins_una_marca():
+    span = '<span style="font-size: 0.75em; color: #595959; font-style: italic;">'
+    text = ('<p>En saco de papel de 2 capas, de 25 kg / En sac de paper de 2 capes, de 25 kg. '
+            f'{span}Todos los materiales cumplen con RD 1935:2004 / '
+            'Tots els materials compleixen amb RD 1935:2004.</span></p>')
+    es, dubtos_es = separar_text(text, 'es')
+    ca, dubtos_ca = separar_text(text, 'ca')
+    assert es == f'En saco de papel de 2 capas, de 25 kg\n{span}Todos los materiales cumplen con RD 1935:2004</span>'
+    assert ca == f'En sac de paper de 2 capes, de 25 kg.\n{span}Tots els materials compleixen amb RD 1935:2004.</span>'
+    assert not dubtos_es and not dubtos_ca
+
+
 def test_separar_bilingue_taules_amb_nota_gris():
     span = '<span style="font-size: 0.75em; color: #595959; font-style: italic;">'
     contingut = {'reologiques': [

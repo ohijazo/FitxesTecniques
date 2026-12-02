@@ -1,6 +1,23 @@
-import { useEditor, EditorContent } from '@tiptap/react';
+import { useEditor, EditorContent, Mark } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { useEffect } from 'react';
+
+/* Text secundari (peu legal/context): petit, gris i cursiva, com al PDF.
+   Ha de coincidir amb SECONDARY_STYLE de FitxaForm.jsx i word_parser.py.
+   Sense aquesta marca, l'editor eliminava els <span> grisos en editar. */
+const SECONDARY_STYLE = 'font-size: 0.75em; color: #595959; font-style: italic;';
+const TextSecundari = Mark.create({
+  name: 'textSecundari',
+  parseHTML() {
+    return [{
+      tag: 'span',
+      getAttrs: (el) => (/#595959/i.test(el.getAttribute('style') || '') ? {} : false),
+    }];
+  },
+  renderHTML() {
+    return ['span', { style: SECONDARY_STYLE }, 0];
+  },
+});
 
 function ToolbarButton({ active, onClick, title, children }) {
   return (
@@ -27,6 +44,7 @@ export default function RichEditor({ value, onChange, compact }) {
         horizontalRule: false,
         code: false,
       }),
+      TextSecundari,
     ],
     content: value || '',
     onUpdate: ({ editor }) => {
@@ -66,6 +84,9 @@ export default function RichEditor({ value, onChange, compact }) {
             </ToolbarButton>
           </>
         )}
+        <ToolbarButton active={editor.isActive('textSecundari')} onClick={() => editor.chain().focus().toggleMark('textSecundari').run()} title="Text secundari (petit, gris i cursiva)">
+          <span style={{ color: '#595959', fontStyle: 'italic', fontSize: '0.8em' }}>a</span>
+        </ToolbarButton>
         <span className="rich-tb-sep" />
         <ToolbarButton onClick={() => editor.chain().focus().clearNodes().unsetAllMarks().run()} title="Netejar format">
           Tx

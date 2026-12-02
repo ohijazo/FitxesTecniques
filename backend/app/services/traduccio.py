@@ -68,8 +68,8 @@ def _punt_de_tall(tros):
             millor = m.start()
     if millor is not None:
         return millor
-    # Sense salt de línia: darrer ". " seguit de majúscula
-    for m in reversed(list(re.finditer(r'[.)]\s+(?=[A-ZÀ-Ý])', tros))):
+    # Sense salt de línia: darrer ". " seguit de majúscula (pot anar dins d'una marca)
+    for m in reversed(list(re.finditer(r'[.)]\s+(?=(?:<[^/>][^>]*>)*[A-ZÀ-Ý])', tros))):
         return m.start() + 1
     return None
 
@@ -81,6 +81,24 @@ def _netejar(part):
     part = re.sub(r'(?<=[^.:;!?\n])\n\s*', ' ', part)
     part = re.sub(r'\n\s*(?=[a-zà-ÿ0-9])', ' ', part)
     return part
+
+
+_SPAN_SIMPLE_RE = re.compile(r'(<span[^>]*>)([^<]*)(</span>)', re.IGNORECASE)
+
+
+def _desdoblar_spans(text):
+    """'<span …>Todos … / Tots …</span>' -> '<span …>Todos …</span> / <span …>Tots …</span>'.
+
+    La nota gris bilingüe sol anar dins d'una sola marca: sense desdoblar-la, el
+    separador queda a dins i no es pot tallar cada idioma amb la seva marca.
+    """
+    def desdoblar(m):
+        parts = _SEP_RE.split(m.group(2))
+        if len(parts) != 2:
+            return m.group(0)
+        obre, tanca = m.group(1), m.group(3)
+        return f'{obre}{parts[0].strip()}{tanca} / {obre}{parts[1].strip()}{tanca}'
+    return _SPAN_SIMPLE_RE.sub(desdoblar, text)
 
 
 def _tags_desquadrats(text):
@@ -95,7 +113,7 @@ def separar_text(text, idioma):
         return text, False
     if re.search(r'<(ul|ol)\b', text, re.IGNORECASE):
         return text, True       # llistes: massa arriscat, a mà
-    pla = _a_text_pla(text)
+    pla = _desdoblar_spans(_a_text_pla(text))
     trossos = _SEP_RE.split(pla)
     if len(trossos) == 1:
         return pla, True        # no hi ha separador: potser ja és monolingüe
