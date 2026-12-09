@@ -1362,7 +1362,7 @@ function FitxaForm({ initialData, onSubmit, isNew, versio, fitxaId, bulkContext 
           />
           {bulkContext && (
             <div style={{ fontSize: '0.78rem', color: 'var(--gray-500)', marginTop: '-0.5rem', marginBottom: '0.5rem', fontStyle: 'italic' }}>
-              Rev. i dates no s'editen en mode massiu (cada fitxa té la seva pròpia capçalera).
+              La revisió s'assigna sola a cada fitxa. Les dates de revisió i de comprovació es demanen en aplicar els canvis.
             </div>
           )}
 
@@ -1415,6 +1415,7 @@ function FitxaForm({ initialData, onSubmit, isNew, versio, fitxaId, bulkContext 
                       <BulkDisabledBox key={it.id}>
                         <strong>{it.label}</strong>: les taules no s'editen en mode massiu
                         {varies ? ` (Varia entre ${bulkCount} fitxes).` : '.'}
+                        {' '}Per afegir-hi una fila, fes servir «Afegir fila a una taula» a dalt de tot.
                       </BulkDisabledBox>
                     );
                   }

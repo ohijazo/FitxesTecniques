@@ -9,6 +9,7 @@ sense passar pel circuit d'aprovació (rol admin requerit).
 
 import glob
 import os
+import re
 import uuid
 from datetime import datetime, timezone
 from flask import Blueprint, request, jsonify
@@ -16,6 +17,7 @@ from flask import Blueprint, request, jsonify
 from app import db
 from app.models import FitxaTecnica, VersioFitxa, Usuari
 from app.auth import rol_requerit
+from app.routes.fitxes import _parse_data
 
 bulk_bp = Blueprint('bulk', __name__)
 
@@ -36,6 +38,50 @@ CAMPS_TIPUS_TABLE = {
 ESTATS_BLOQUEJATS = {'inactiva', 'obsoleta'}
 
 UPLOAD_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), '..', 'uploads')
+
+
+def _noms_parametre(text):
+    """'<b>Níquel</b> / Níquel' -> {'níquel'}: per saber si la fila ja hi és."""
+    pla = re.sub(r'<[^>]+>', ' ', str(text or ''))
+    return {' '.join(p.split()).lower() for p in pla.split(' / ') if p.strip()}
+
+
+def _validar_files(afegir_files):
+    """Retorna (files_netes, error). Cada fila: {taula, parametre, valor}."""
+    if not isinstance(afegir_files, list):
+        return None, "afegir_files ha de ser una llista"
+    netes = []
+    for f in afegir_files:
+        f = f if isinstance(f, dict) else {}
+        taula = f.get('taula')
+        parametre = (f.get('parametre') or '').strip()
+        if taula not in CAMPS_TIPUS_TABLE:
+            return None, f"Taula desconeguda: {taula}"
+        if not parametre:
+            return None, "Cada fila nova ha de tenir el paràmetre"
+        netes.append({'taula': taula, 'parametre': parametre,
+                      'valor': (f.get('valor') or '').strip()})
+    return netes, None
+
+
+def _afegir_files(contingut, files, mode_camps_nous):
+    """Afegeix les files al FINAL de cada taula (les traduccions s'encaixen per
+    posició: les files existents no es poden moure). No duplica un paràmetre
+    que la taula ja tingui. Retorna la llista de files afegides."""
+    afegides = []
+    for f in files:
+        taula = f['taula']
+        actuals = contingut.get(taula)
+        if not isinstance(actuals, list) or not actuals:
+            if mode_camps_nous == 'saltar':
+                continue
+            actuals = []
+        noms = _noms_parametre(f['parametre'])
+        if any(noms & _noms_parametre(r.get('parametre')) for r in actuals if isinstance(r, dict)):
+            continue
+        contingut[taula] = list(actuals) + [{'parametre': f['parametre'], 'valor': f['valor']}]
+        afegides.append(f)
+    return afegides
 
 
 def _invalidar_cache_pdf(art_codi):
@@ -62,11 +108,18 @@ def bulk_edit_fitxes():
     mode_camps_nous = (data.get('mode_camps_nous') or 'crear').lower()
     if mode_camps_nous not in ('crear', 'saltar'):
         return jsonify({'error': "mode_camps_nous ha de ser 'crear' o 'saltar'"}), 400
+    # Files noves al final d'una taula (p.ex. el níquel a metalls pesants)
+    afegir_files, error_files = _validar_files(data.get('afegir_files') or [])
+    if error_files:
+        return jsonify({'error': error_files}), 400
+    # Dates de la capçalera de la versió nova (opcionals: sense, com abans)
+    data_rev_dt = _parse_data(data.get('data_revisio'))
+    data_comp_dt = _parse_data(data.get('data_comprovacio'))
 
     # Validacions
     if not isinstance(fitxa_ids, list) or not fitxa_ids:
         return jsonify({'error': "Cal indicar fitxa_ids (llista no buida)"}), 400
-    if not isinstance(canvis, dict) or not canvis:
+    if not isinstance(canvis, dict) or (not canvis and not afegir_files):
         return jsonify({'error': "Cal indicar com a mínim un canvi"}), 400
     if len(descripcio_canvi) < 10:
         return jsonify({'error': "La descripció del canvi ha de tenir com a mínim 10 caràcters"}), 400
@@ -117,17 +170,19 @@ def bulk_edit_fitxes():
             else:
                 aplicables = dict(canvis)
 
-            if not aplicables:
-                errors.append({
-                    'fitxa_id': fid,
-                    'art_codi': fitxa.art_codi,
-                    'error': "Cap canvi aplicable: la fitxa no tenia cap dels camps tocats (mode saltar)"
-                })
-                continue
-
             contingut_nou = dict(contingut_existent)
             for camp, valor in aplicables.items():
                 contingut_nou[camp] = valor
+            files_afegides = _afegir_files(contingut_nou, afegir_files, mode_camps_nous)
+
+            if not aplicables and not files_afegides:
+                errors.append({
+                    'fitxa_id': fid,
+                    'art_codi': fitxa.art_codi,
+                    'error': "Cap canvi aplicable: la fitxa no tenia els camps tocats "
+                             "o ja tenia les files noves"
+                })
+                continue
 
             # Calcular nou num_versio
             ultima = VersioFitxa.query.filter_by(fitxa_id=fid).order_by(
@@ -145,6 +200,8 @@ def bulk_edit_fitxes():
                 created_by=request.usuari.get('email', ''),
                 activa=True,
                 estat_versio='publicada',
+                data_revisio=data_rev_dt,
+                data_comprovacio=data_comp_dt,
             )
 
             # Desactivar versió anterior

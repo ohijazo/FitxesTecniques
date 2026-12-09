@@ -64,6 +64,54 @@ def _already_secondary(line):
     return bool(line and _ALREADY_SECONDARY_RE.match(line))
 
 
+# L'editor (TipTap) llegeix el 'font-style: italic' de la nota gris com una
+# cursiva a part i la desa com '<em><span …#595959…>…</span></em>'. La <em> de
+# fora sobra: la nota ja és cursiva.
+_EM_SOBRE_SECUNDARI_RE = re.compile(
+    r'^\s*<(em|i)>\s*(<span[^>]*color\s*:\s*#595959[^>]*>[\s\S]*</span>)\s*</\1>\s*$',
+    re.IGNORECASE,
+)
+
+
+# Marques en línia que han d'anar tancades dins del mateix camp. Una <em> o <i>
+# oberta i sense tancar fa que xhtml2pdf (html5lib) la torni a obrir a tots els
+# blocs següents: tota la resta del document sortiria en cursiva.
+_MARQUES_LINIA = ('em', 'i', 'strong', 'b', 'u', 's', 'span', 'sup', 'sub', 'font', 'a')
+_MARCA_RE = re.compile(r'<(/?)([a-zA-Z]+)\b[^>]*?(/?)>')
+
+
+def _tancar_marques(html):
+    """Tanca les marques en línia que hagin quedat obertes i treu els tancaments
+    sense obertura. No toca el contingut desat: només el que es pinta al PDF."""
+    pila = []
+    sortida = []
+    pos = 0
+    for m in _MARCA_RE.finditer(html):
+        tanca, nom, autotancada = m.group(1), m.group(2).lower(), m.group(3)
+        if nom not in _MARQUES_LINIA or autotancada:
+            continue
+        if not tanca:
+            pila.append(nom)
+            continue
+        if nom not in pila:
+            # Tancament orfe: es treu
+            sortida.append(html[pos:m.start()])
+            pos = m.end()
+            continue
+        # Tancar també les marques obertes per dins (mal niuades)
+        interiors = []
+        while pila[-1] != nom:
+            interiors.append(pila.pop())
+        pila.pop()
+        sortida.append(html[pos:m.start()])
+        sortida.append(''.join(f'</{n}>' for n in interiors))
+        sortida.append(m.group(0))
+        pos = m.end()
+    sortida.append(html[pos:])
+    sortida.append(''.join(f'</{n}>' for n in reversed(pila)))
+    return ''.join(sortida)
+
+
 # Prefixos regulatoris: quan un paràgraf sencer editat manualment comença amb
 # un d'aquests tokens, es marca automàticament com a text secundari (cursiva
 # gris petita). No s'aplica a fragments embedded al mig d'un paràgraf per
@@ -181,6 +229,7 @@ def generar_pdf(contingut, rev, data_revisio, data_comprovacio):
         secondary_style = 'font-size: 0.75em; color: #595959; font-style: italic;'
 
         def _render(p):
+            p = _EM_SOBRE_SECUNDARI_RE.sub(r'\2', p)
             if _already_secondary(p):
                 # Normalitzar l'estil per uniformar mida amb la resta (les fitxes
                 # importades amb versions anteriors poden portar mides diferents).
@@ -228,7 +277,7 @@ def generar_pdf(contingut, rev, data_revisio, data_comprovacio):
                     and not _IS_LIST_BLOCK_RE.match(paragraphs[i - 1]):
                 parts.append('<br>')
             parts.append(block)
-        return Markup(''.join(parts))
+        return Markup(_tancar_marques(''.join(parts)))
     env.filters['param_html'] = param_html
 
     template = env.get_template('fitxa_tecnica.html')

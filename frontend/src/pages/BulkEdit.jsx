@@ -2,14 +2,80 @@ import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, Link } from 'react-router-dom';
 import { api } from '../api/client';
 import { useToast } from '../components/Toast';
-import FitxaForm from '../components/FitxaForm';
+import FitxaForm, { DEFAULT_SECTIONS } from '../components/FitxaForm';
 
 /**
  * Edició massiva — mateix layout que l'edició individual (FitxaForm),
  * però en mode bulk: només els camps tocats per l'usuari s'aplicaran a
- * totes les fitxes seleccionades. La capçalera, les taules i les
- * imatges queden bloquejades.
+ * totes les fitxes seleccionades. Les taules no s'editen, però s'hi poden
+ * afegir files al final (p.ex. el níquel a metalls pesants). Les dates de la
+ * capçalera es demanen en confirmar. Les imatges queden bloquejades.
  */
+
+/* Taules del formulari: no es hardcodegen, surten de DEFAULT_SECTIONS */
+const TAULES = DEFAULT_SECTIONS.flatMap((s) => s.items).filter((it) => it.type === 'table');
+const etiquetaTaula = (key) => TAULES.find((t) => t.key === key)?.label || key;
+
+const avui = () => {
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
+
+/* Panell per afegir files al final d'una taula a totes les fitxes */
+function AfegirFilesPanel({ files, onChange }) {
+  const [taula, setTaula] = useState(TAULES.find((t) => t.key === 'metalls_pesants')?.key || TAULES[0]?.key || '');
+  const [parametre, setParametre] = useState('');
+  const [valor, setValor] = useState('');
+
+  const afegir = () => {
+    if (!taula || !parametre.trim()) return;
+    onChange([...files, { taula, parametre: parametre.trim(), valor: valor.trim() }]);
+    setParametre('');
+    setValor('');
+  };
+
+  return (
+    <div className="pdf-field" style={{ marginBottom: '1rem' }}>
+      <strong style={{ fontSize: '0.9rem' }}>Afegir fila a una taula</strong>
+      <p style={{ fontSize: '0.8rem', color: 'var(--gray-600)', margin: '0.2rem 0 0.5rem' }}>
+        La fila s'afegeix al final de la taula a totes les fitxes seleccionades. Les fitxes que ja
+        tinguin aquest paràmetre no es toquen. Escriu-lo com les altres files (p.ex. «Níquel / Níquel»).
+      </p>
+      <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'flex-end' }}>
+        <label style={{ margin: 0, flex: '1 1 200px' }}>
+          Taula
+          <select value={taula} onChange={(e) => setTaula(e.target.value)}>
+            {TAULES.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+          </select>
+        </label>
+        <label style={{ margin: 0, flex: '1 1 160px' }}>
+          Paràmetre
+          <input value={parametre} onChange={(e) => setParametre(e.target.value)} placeholder="Níquel / Níquel" />
+        </label>
+        <label style={{ margin: 0, flex: '1 1 120px' }}>
+          Valor
+          <input value={valor} onChange={(e) => setValor(e.target.value)} placeholder="≤ 0,5 mg/kg" />
+        </label>
+        <button type="button" className="outline btn-sm" onClick={afegir} disabled={!parametre.trim()}>
+          Afegir
+        </button>
+      </div>
+      {files.length > 0 && (
+        <ul style={{ fontSize: '0.85rem', margin: '0.6rem 0 0' }}>
+          {files.map((f, i) => (
+            <li key={i}>
+              {etiquetaTaula(f.taula)}: <strong>{f.parametre}</strong>{f.valor && ` → ${f.valor}`}{' '}
+              <button type="button" className="outline secondary btn-sm"
+                onClick={() => onChange(files.filter((_, j) => j !== i))}
+                aria-label={`Treure la fila ${f.parametre}`}>&times;</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 function calcularVariants(fitxes) {
   const variesByKey = {};
@@ -36,8 +102,10 @@ function calcularVariants(fitxes) {
   return { unionByKey, variesByKey };
 }
 
-function ConfirmModal({ fitxes, canvis, onConfirm, onCancel }) {
+function ConfirmModal({ fitxes, canvis, files, onConfirm, onCancel }) {
   const [descripcio, setDescripcio] = useState('');
+  const [dataRevisio, setDataRevisio] = useState(avui);
+  const [dataComprovacio, setDataComprovacio] = useState(avui);
   const [password, setPassword] = useState('');
   const [modeCamps, setModeCamps] = useState('crear');
   const [loading, setLoading] = useState(false);
@@ -53,8 +121,17 @@ function ConfirmModal({ fitxes, canvis, onConfirm, onCancel }) {
       });
       if (sense.length > 0) res[camp] = sense;
     });
+    // Files noves en una taula que alguna fitxa no té
+    files.forEach(({ taula }) => {
+      if (res[taula]) return;
+      const sense = fitxes.filter((f) => {
+        const c = f.versions?.find((v) => v.activa)?.contingut || {};
+        return !(Array.isArray(c[taula]) && c[taula].length > 0);
+      });
+      if (sense.length > 0) res[taula] = sense;
+    });
     return res;
-  }, [fitxes, canvis]);
+  }, [fitxes, canvis, files]);
 
   const hiHaNovetats = Object.keys(novetatsPerCamp).length > 0;
 
@@ -68,10 +145,14 @@ function ConfirmModal({ fitxes, canvis, onConfirm, onCancel }) {
       setError('Cal la contrasenya per confirmar.');
       return;
     }
+    if (!dataRevisio || !dataComprovacio) {
+      setError('Cal indicar la data de revisió i la de comprovació.');
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
-      await onConfirm(descripcio.trim(), password, modeCamps);
+      await onConfirm(descripcio.trim(), password, modeCamps, dataRevisio, dataComprovacio);
     } catch (err) {
       setError(err.message);
       setLoading(false);
@@ -97,6 +178,19 @@ function ConfirmModal({ fitxes, canvis, onConfirm, onCancel }) {
           <ul style={{ fontSize: '0.85rem', marginTop: '0.3rem' }}>
             {camps.map((k) => <li key={k}><code>{k}</code></li>)}
           </ul>
+          {files.length > 0 && (
+            <>
+              <strong style={{ fontSize: '0.85rem' }}>Files que s'afegiran al final de la taula ({files.length}):</strong>
+              <ul style={{ fontSize: '0.85rem', marginTop: '0.3rem' }}>
+                {files.map((f, i) => (
+                  <li key={i}>{etiquetaTaula(f.taula)}: <strong>{f.parametre}</strong>{f.valor && ` → ${f.valor}`}</li>
+                ))}
+              </ul>
+              <p style={{ fontSize: '0.8rem', color: 'var(--gray-600)' }}>
+                Les traduccions d'aquestes taules quedaran pendents de revisar a cada idioma.
+              </p>
+            </>
+          )}
         </div>
 
         {hiHaNovetats && (
@@ -143,6 +237,16 @@ function ConfirmModal({ fitxes, canvis, onConfirm, onCancel }) {
         </details>
 
         <form onSubmit={enviar}>
+          <div style={{ display: 'flex', gap: '0.75rem' }}>
+            <label style={{ flex: 1 }}>
+              Data de revisió *
+              <input type="date" value={dataRevisio} onChange={(e) => setDataRevisio(e.target.value)} required />
+            </label>
+            <label style={{ flex: 1 }}>
+              Data de comprovació *
+              <input type="date" value={dataComprovacio} onChange={(e) => setDataComprovacio(e.target.value)} required />
+            </label>
+          </div>
           <label>
             Descripció del canvi *
             <textarea value={descripcio} onChange={(e) => setDescripcio(e.target.value)}
@@ -181,6 +285,7 @@ function BulkEdit() {
   const [error, setError] = useState(null);
   const [touchedKeys, setTouchedKeys] = useState(() => new Set());
   const [pendingChanges, setPendingChanges] = useState(null);
+  const [filesNoves, setFilesNoves] = useState([]);
 
   useEffect(() => {
     if (fitxaIds.length === 0) {
@@ -221,9 +326,9 @@ function BulkEdit() {
   const bulkContext = useMemo(() => ({
     fitxes,
     variesByKey,
-    touchedCount: touchedKeys.size,
+    touchedCount: touchedKeys.size + filesNoves.length,
     onTouch,
-  }), [fitxes, variesByKey, touchedKeys, onTouch]);
+  }), [fitxes, variesByKey, touchedKeys, filesNoves, onTouch]);
 
   const handleSubmit = async ({ contingut }) => {
     // Construir el dict de canvis només amb les claus tocades
@@ -231,17 +336,20 @@ function BulkEdit() {
     touchedKeys.forEach((k) => {
       canvis[k] = contingut[k];
     });
-    if (Object.keys(canvis).length === 0) {
+    if (Object.keys(canvis).length === 0 && filesNoves.length === 0) {
       toast.error('No has modificat cap camp.');
       return;
     }
     setPendingChanges(canvis);
   };
 
-  const aplicarCanvis = async (descripcio, password, modeCamps) => {
+  const aplicarCanvis = async (descripcio, password, modeCamps, dataRevisio, dataComprovacio) => {
     const res = await api.bulkEditFitxes({
       fitxa_ids: fitxes.map((f) => f.id),
       canvis: pendingChanges,
+      afegir_files: filesNoves,
+      data_revisio: dataRevisio,
+      data_comprovacio: dataComprovacio,
       descripcio_canvi: descripcio,
       password,
       mode_camps_nous: modeCamps || 'crear',
@@ -280,6 +388,8 @@ function BulkEdit() {
         <h2 style={{ margin: 0 }}>Edició massiva</h2>
       </div>
 
+      <AfegirFilesPanel files={filesNoves} onChange={setFilesNoves} />
+
       <FitxaForm
         initialData={initialData}
         onSubmit={handleSubmit}
@@ -291,6 +401,7 @@ function BulkEdit() {
         <ConfirmModal
           fitxes={fitxes}
           canvis={pendingChanges}
+          files={filesNoves}
           onConfirm={aplicarCanvis}
           onCancel={() => setPendingChanges(null)}
         />
