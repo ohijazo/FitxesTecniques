@@ -408,8 +408,13 @@ def distribuir_desti(fitxa_id, desti_id):
 
     # Només PDFs d'un sol idioma (?idioma=xx), i només traduccions revisades.
     # El PDF principal (bilingüe) ja no es distribueix.
+    # Excepció: les comercialitzades no es tradueixen i es distribueix el PDF
+    # original pujat, sense sufix d'idioma.
     idioma = request.args.get('idioma') or None
-    if not idioma:
+    comercialitzat = (fitxa.tipus_producte or 'elaborat') == 'comercialitzat'
+    if comercialitzat and idioma:
+        return jsonify({'error': "Les fitxes comercialitzades es distribueixen amb el PDF original, sense idioma"}), 400
+    if not idioma and not comercialitzat:
         return jsonify({'error': "Només es poden distribuir PDFs d'un sol idioma (_CA, _ES, _EN, _PT, _IT): el PDF principal bilingüe ja no es distribueix"}), 400
     copia_id = None
     if idioma:

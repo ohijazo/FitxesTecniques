@@ -115,8 +115,11 @@ function nomFitxerDesti(patro, artCodi, nomProducte, numVersio, idioma) {
     : `${nom}_${idioma.toUpperCase()}.pdf`;
 }
 
-function DistribuirPanel({ fitxaId, fitxaArtCodi, nomProducte, numVersio, distribucions, onDone, onClose }) {
+function DistribuirPanel({ fitxaId, fitxaArtCodi, nomProducte, numVersio, comercialitzat, distribucions, onDone, onClose }) {
   const [destins, setDestins] = useState([]);
+  // Comercialitzades: no es tradueixen; es distribueix el PDF original pujat
+  // (sense sufix d'idioma). {destiId: true}
+  const [selOriginal, setSelOriginal] = useState({});
   // Només es distribueixen PDFs d'un sol idioma (el principal bilingüe ja no).
   // Idiomes de la fitxa (marcats o amb traducció) i selecció manual per destí:
   // {destiId: {ca: true, en: false...}}. Per defecte, cap.
@@ -149,9 +152,11 @@ function DistribuirPanel({ fitxaId, fitxaArtCodi, nomProducte, numVersio, distri
       setDestins(data.filter((d) => d.actiu));
       setLoading(false);
     }).catch(() => setLoading(false));
-    api.resumTraduccions(fitxaId)
-      .then((r) => setIdiomes(r.idiomes.filter((i) => i.marcat || i.estat !== 'falta')))
-      .catch(() => setIdiomes([]));
+    if (!comercialitzat) {
+      api.resumTraduccions(fitxaId)
+        .then((r) => setIdiomes(r.idiomes.filter((i) => i.marcat || i.estat !== 'falta')))
+        .catch(() => setIdiomes([]));
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -165,9 +170,13 @@ function DistribuirPanel({ fitxaId, fitxaArtCodi, nomProducte, numVersio, distri
     ...prev, [destiId]: { ...(prev[destiId] || {}), [idioma]: !prev[destiId]?.[idioma] },
   }));
 
-  // Parells [destiId, idioma] a enviar
+  // Parells [destiId, idioma] a enviar (idioma null = PDF original comercialitzat)
   const enviaments = () => {
     const parells = [];
+    if (comercialitzat) {
+      destins.forEach((d) => { if (selOriginal[d.id]) parells.push([d.id, null]); });
+      return parells;
+    }
     destins.forEach((d) => {
       idiomes.forEach((i) => { if (selIdiomes[d.id]?.[i.idioma]) parells.push([d.id, i.idioma]); });
     });
@@ -180,7 +189,8 @@ function DistribuirPanel({ fitxaId, fitxaArtCodi, nomProducte, numVersio, distri
     setSending(true);
     const res = [];
     for (const [destiId, idioma] of parells) {
-      const nom = `${destins.find((d) => d.id === destiId)?.nom} (${idioma.toUpperCase()})`;
+      const nomDesti = destins.find((d) => d.id === destiId)?.nom;
+      const nom = idioma ? `${nomDesti} (${idioma.toUpperCase()})` : nomDesti;
       try {
         const r = await api.distribuirDesti(fitxaId, destiId, idioma);
         res.push({ desti: nom, ok: r.estat === 'ok', url: r.missatge_error, error: r.missatge_error });
@@ -219,13 +229,21 @@ function DistribuirPanel({ fitxaId, fitxaArtCodi, nomProducte, numVersio, distri
         </div>
       ) : (
         <>
-          <p style={{ fontSize: '0.88rem', color: 'var(--gray-500)', marginBottom: '1rem' }}>
-            Es distribueixen <strong>només PDFs d'un sol idioma</strong>, amb el codi d'idioma al final del
-            nom (p.ex. {fitxaArtCodi}_CA.pdf). Marca a cada destí els idiomes que vols enviar. Només es
-            poden distribuir les traduccions revisades. Un idioma amb ✓ ja és al destí; passa el ratolí per
-            sobre per veure el nom exacte del fitxer.
-          </p>
-          {idiomes.length === 0 ? (
+          {comercialitzat ? (
+            <p style={{ fontSize: '0.88rem', color: 'var(--gray-500)', marginBottom: '1rem' }}>
+              Fitxa comercialitzada: es distribueix <strong>el PDF original pujat</strong>, amb el nom del
+              patró del destí (sense codi d'idioma). Marca els destins on el vols enviar. Un ✓ vol dir que ja
+              és al destí.
+            </p>
+          ) : (
+            <p style={{ fontSize: '0.88rem', color: 'var(--gray-500)', marginBottom: '1rem' }}>
+              Es distribueixen <strong>només PDFs d'un sol idioma</strong>, amb el codi d'idioma al final del
+              nom (p.ex. {fitxaArtCodi}_CA.pdf). Marca a cada destí els idiomes que vols enviar. Només es
+              poden distribuir les traduccions revisades. Un idioma amb ✓ ja és al destí; passa el ratolí per
+              sobre per veure el nom exacte del fitxer.
+            </p>
+          )}
+          {comercialitzat ? null : idiomes.length === 0 ? (
             <div className="correu-avis" style={{ marginBottom: '1rem' }}>
               Aquesta fitxa no té cap idioma. Marca'ls a la pestanya <strong>Idiomes</strong>.
             </div>
@@ -241,8 +259,13 @@ function DistribuirPanel({ fitxaId, fitxaArtCodi, nomProducte, numVersio, distri
           )}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginBottom: '1.25rem' }}>
             {destins.map((d) => {
-              const jaBilingue = bilingueAlDesti(d.id);
-              const algunMarcat = idiomes.some((i) => selIdiomes[d.id]?.[i.idioma]);
+              // Comercialitzades: el fitxer sense idioma és l'original, no el bilingüe antic
+              const jaPrincipal = bilingueAlDesti(d.id);
+              const jaBilingue = !comercialitzat && jaPrincipal;
+              const nomOriginal = nomFitxerDesti(d.patro_nom_fitxer, fitxaArtCodi, nomProducte, numVersio);
+              const algunMarcat = comercialitzat
+                ? !!selOriginal[d.id]
+                : idiomes.some((i) => selIdiomes[d.id]?.[i.idioma]);
               return (
                 <div key={d.id} className="desti-check" style={{
                   display: 'flex', alignItems: 'center', gap: '0.75rem',
@@ -262,10 +285,24 @@ function DistribuirPanel({ fitxaId, fitxaArtCodi, nomProducte, numVersio, distri
                       )}
                     </div>
                     <div style={{ fontSize: '0.8rem', color: 'var(--gray-500)' }} title={`Patró: ${d.patro_nom_fitxer}`}>
-                      {d.tipus.toUpperCase()} &middot; Fitxers: <code>{nomFitxerDesti(d.patro_nom_fitxer, fitxaArtCodi, nomProducte, numVersio, 'xx')}</code>
+                      {d.tipus.toUpperCase()} &middot; {comercialitzat
+                        ? <>Fitxer: <code>{nomOriginal}</code></>
+                        : <>Fitxers: <code>{nomFitxerDesti(d.patro_nom_fitxer, fitxaArtCodi, nomProducte, numVersio, 'xx')}</code></>}
                     </div>
                   </div>
-                  {idiomes.length > 0 && (
+                  {comercialitzat && (
+                    <div className="desti-idiomes" onClick={(e) => e.stopPropagation()}>
+                      <label title={`${nomOriginal}${jaPrincipal ? ' · ja distribuït' : ' · encara no distribuït'}`}
+                        className={`desti-idioma ${jaPrincipal ? 'ja-distribuit' : ''}`}>
+                        <input type="checkbox"
+                          aria-label={`PDF original a ${d.nom} (${nomOriginal})`}
+                          checked={!!selOriginal[d.id]}
+                          onChange={() => setSelOriginal((prev) => ({ ...prev, [d.id]: !prev[d.id] }))} />
+                        PDF original{jaPrincipal && ' ✓'}
+                      </label>
+                    </div>
+                  )}
+                  {!comercialitzat && idiomes.length > 0 && (
                     <div className="desti-idiomes" onClick={(e) => e.stopPropagation()}>
                       <span className="desti-idiomes-titol">Idiomes:</span>
                       {idiomes.map((i) => {
@@ -288,15 +325,15 @@ function DistribuirPanel({ fitxaId, fitxaArtCodi, nomProducte, numVersio, distri
                       })}
                     </div>
                   )}
-                  {jaBilingue && (
+                  {jaPrincipal && (
                     <button
                       type="button"
                       className="outline btn-sm"
                       onClick={() => setRetirarDesti(d)}
                       style={{ margin: 0, color: 'var(--danger)', borderColor: 'var(--danger)', fontSize: '0.78rem' }}
-                      title={`Retirar el PDF bilingüe antic de ${d.nom}`}
+                      title={comercialitzat ? `Retirar el PDF de ${d.nom}` : `Retirar el PDF bilingüe antic de ${d.nom}`}
                     >
-                      Retirar bilingüe
+                      {comercialitzat ? 'Retirar' : 'Retirar bilingüe'}
                     </button>
                   )}
                 </div>
@@ -1468,6 +1505,7 @@ function DetallFitxa() {
                   fitxaArtCodi={fitxa.art_codi}
                   nomProducte={fitxa.nom_producte}
                   numVersio={versioActiva?.num_versio}
+                  comercialitzat={(fitxa.tipus_producte || 'elaborat') === 'comercialitzat'}
                   distribucions={distribucions}
                   onDone={carregarDades}
                   onClose={() => setShowDistribuir(false)}
