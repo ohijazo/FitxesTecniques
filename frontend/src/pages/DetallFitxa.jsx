@@ -1360,7 +1360,8 @@ function DetallFitxa() {
               Editar / Nova versió
             </Link>
           )}
-          {(usuari.rol === 'admin' || usuari.rol === 'editor') && (fitxa.tipus_producte || 'elaborat') === 'elaborat' && (
+          {(usuari.rol === 'admin' || usuari.rol === 'editor') && (fitxa.tipus_producte || 'elaborat') === 'elaborat'
+            && !fitxa.fitxa_base_id && (
             <button className="outline" onClick={() => setConvertirComercialitzatOpen(true)}
               title="Convertir aquesta fitxa a producte comercialitzat pujant un PDF">
               Convertir a comercialitzat
@@ -1372,7 +1373,7 @@ function DetallFitxa() {
           <button onClick={() => descarregarPdf()} className="outline secondary">
             Descarregar PDF
           </button>
-          {versioActiva && (
+          {versioActiva && !fitxa.fitxa_base_id && (
             <button onClick={obrirDistribuir}>
               Distribuir
             </button>
@@ -1390,6 +1391,24 @@ function DetallFitxa() {
           )}
         </div>
       </div>
+
+      {/* Fitxa elaborada per a client <-> fitxa comercialitzada del fabricant */}
+      {fitxa.fitxa_base && (
+        <div className="correu-avis" style={{ marginBottom: '1rem' }}>
+          Fitxa elaborada per al client, enllaçada a la fitxa comercialitzada{' '}
+          <Link to={`/fitxes/${fitxa.fitxa_base.id}`}><strong>{fitxa.fitxa_base.art_codi}</strong></Link>.
+          Al PDF hi surt el codi <strong>{fitxa.fitxa_base.art_codi}</strong>. No es distribueix als destins:
+          s'envia per correu.
+        </div>
+      )}
+      {fitxa.variants_client?.length > 0 && (
+        <div className="correu-avis" style={{ marginBottom: '1rem' }}>
+          Aquest producte també té la nostra fitxa elaborada per al client:{' '}
+          {fitxa.variants_client.map((v, i) => (
+            <span key={v.id}>{i > 0 && ', '}<Link to={`/fitxes/${v.id}`}><strong>{v.art_codi}</strong></Link></span>
+          ))}.
+        </div>
+      )}
 
       {/* Vista prèvia PDF */}
       {pdfLoading && <p aria-busy="true">Carregant vista prèvia...</p>}

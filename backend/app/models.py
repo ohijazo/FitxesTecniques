@@ -107,6 +107,10 @@ class FitxaTecnica(db.Model):
     # Idiomes en què ha d'estar disponible la fitxa (a més del PDF principal):
     # llista de codis 'ca' | 'es' | 'en' | 'pt'. Ho marca Qualitat.
     idiomes = db.Column(db.JSON, nullable=False, default=list, server_default='[]')
+    # Fitxa elaborada per a un client (p.ex. 60360-MC): apunta a la fitxa
+    # comercialitzada del mateix producte (60360). Al PDF s'imprimeix el codi
+    # de la base i no es distribueix als destins (s'envia per correu).
+    fitxa_base_id = db.Column(db.Integer, db.ForeignKey('fitxa_tecnica.id'), nullable=True)
     created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
     updated_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc),
                            onupdate=lambda: datetime.now(timezone.utc))
@@ -115,6 +119,13 @@ class FitxaTecnica(db.Model):
     tipus_rel = db.relationship('TipusFitxa', backref='fitxes')
     versions = db.relationship('VersioFitxa', backref='fitxa',
                                lazy='dynamic', order_by='VersioFitxa.num_versio.desc()')
+    fitxa_base = db.relationship('FitxaTecnica', remote_side=[id],
+                                 backref=db.backref('variants_client', lazy='dynamic'))
+
+    @property
+    def codi_pdf(self):
+        """Codi que s'imprimeix al PDF i als noms dels adjunts."""
+        return self.fitxa_base.art_codi if self.fitxa_base else self.art_codi
 
     def to_dict(self, include_versions=False):
         data = {
@@ -129,12 +140,18 @@ class FitxaTecnica(db.Model):
             'es_client': self.es_client,
             'observacions': self.observacions or '',
             'idiomes': self.idiomes or [],
+            'fitxa_base_id': self.fitxa_base_id,
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'updated_at': self.updated_at.isoformat() if self.updated_at else None,
             'created_by': self.created_by,
         }
         if include_versions:
             data['versions'] = [v.to_dict() for v in self.versions]
+            base = self.fitxa_base
+            data['fitxa_base'] = ({'id': base.id, 'art_codi': base.art_codi,
+                                   'nom_producte': base.nom_producte} if base else None)
+            data['variants_client'] = [{'id': v.id, 'art_codi': v.art_codi}
+                                       for v in self.variants_client]
         return data
 
 

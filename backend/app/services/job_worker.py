@@ -247,6 +247,9 @@ def _executar_item_distribucio(item):
     if not desti or not desti.actiu:
         return 'error', f'Destí {item.desti_id} no actiu o no trobat'
 
+    if fitxa.fitxa_base_id:
+        return 'omes', f'{fitxa.art_codi}: fitxa per al client, no es distribueix als destins'
+
     versio_activa = VersioFitxa.query.filter_by(fitxa_id=fitxa.id, activa=True).first()
     if not versio_activa:
         return 'error', f'Fitxa {fitxa.art_codi} sense versió publicada'

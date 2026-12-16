@@ -76,6 +76,8 @@ def _consultar():
         FitxaTecnica.query
         .outerjoin(VersioFitxa, db.and_(VersioFitxa.fitxa_id == FitxaTecnica.id,
                                         VersioFitxa.activa.is_(True)))
+        # Les fitxes per a client (60360-MC) no són articles: el seu codi no existeix
+        .filter(FitxaTecnica.fitxa_base_id.is_(None))
         .with_entities(FitxaTecnica.art_codi, FitxaTecnica.estat,
                        FitxaTecnica.tipus_producte,
                        VersioFitxa.contingut, VersioFitxa.num_versio,

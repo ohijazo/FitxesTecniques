@@ -200,8 +200,12 @@ def _split_paragraphs(text):
     return blocks
 
 
-def generar_pdf(contingut, rev, data_revisio, data_comprovacio):
+def generar_pdf(contingut, rev, data_revisio, data_comprovacio, carpeta_codi=None):
     """Genera un PDF a partir del contingut JSONB d'una versió de fitxa tècnica.
+
+    carpeta_codi: art_codi de la fitxa, on hi ha les imatges (uploads/<codi>/img).
+    Cal passar-lo quan el codi imprès (codi_referencia) no és l'art_codi, com a
+    les fitxes per a client (60360-MC imprimeix 60360).
 
     Returns:
         bytes del PDF generat
@@ -344,7 +348,7 @@ def generar_pdf(contingut, rev, data_revisio, data_comprovacio):
             parts = val.split('/imatges/')
             if len(parts) == 2:
                 filename = parts[1]
-                art_codi = contingut.get('codi_referencia', '')
+                art_codi = carpeta_codi or contingut.get('codi_referencia', '')
                 img_path = os.path.join(upload_base, art_codi, 'img', filename)
                 if os.path.exists(img_path):
                     with open(img_path, 'rb') as imgf:

@@ -358,12 +358,28 @@ def crear_fitxa():
     if tipus_producte == 'comercialitzat' and not pdf_temp_token:
         return jsonify({'error': "Cal pujar un PDF (pdf_temp_token) per a fitxes comercialitzades"}), 400
 
+    # Fitxa elaborada per a un client, enllaçada a la comercialitzada del
+    # mateix producte (p.ex. 60360-MC -> 60360)
+    fitxa_base = None
+    if data.get('fitxa_base_id') is not None:
+        fitxa_base = db.session.get(FitxaTecnica, data.get('fitxa_base_id'))
+        if not fitxa_base:
+            return jsonify({'error': "La fitxa base no existeix"}), 400
+        if (fitxa_base.tipus_producte or 'elaborat') != 'comercialitzat':
+            return jsonify({'error': "La fitxa base ha de ser comercialitzada"}), 400
+        if fitxa_base.fitxa_base_id:
+            return jsonify({'error': "La fitxa base no pot ser una fitxa per a client"}), 400
+        if tipus_producte != 'elaborat':
+            return jsonify({'error': "Una fitxa per a client ha de ser elaborada"}), 400
+
     fitxa = FitxaTecnica(
         art_codi=data['art_codi'],
         nom_producte=data['nom_producte'],
         categoria=data.get('categoria', ''),
         estat='publicada',
         tipus_producte=tipus_producte,
+        fitxa_base_id=fitxa_base.id if fitxa_base else None,
+        es_client=True if fitxa_base else False,
         created_by=request.usuari.get('email', ''),
     )
     db.session.add(fitxa)
@@ -866,6 +882,10 @@ def eliminar_fitxa(fitxa_id):
     esborrar_destins = data.get('esborrar_destins', [])
     nomes_inactivar = data.get('nomes_inactivar', False)
 
+    variants = [v.art_codi for v in fitxa.variants_client]
+    if variants and not nomes_inactivar:
+        return jsonify({'error': f"No es pot eliminar: té fitxes per a client enllaçades ({', '.join(variants)})"}), 400
+
     # Info per al registre (art_codi cal guardar-lo abans d'esborrar la fitxa:
     # despres del commit l'objecte queda detached i no s'hi pot accedir)
     art_codi = fitxa.art_codi
@@ -1125,7 +1145,7 @@ def descarregar_pdf(fitxa_id):
 
         contingut = versio.contingut or {}
         if 'codi_referencia' not in contingut:
-            contingut['codi_referencia'] = fitxa.art_codi
+            contingut['codi_referencia'] = fitxa.codi_pdf
         if 'denominacio_comercial' not in contingut:
             contingut['denominacio_comercial'] = fitxa.nom_producte
 
@@ -1138,7 +1158,8 @@ def descarregar_pdf(fitxa_id):
         elif versio.created_at:
             data_rev = versio.created_at.strftime('%d/%m/%Y')
 
-        pdf_bytes = generar_pdf(contingut, versio.num_versio, data_rev, data_comp)
+        pdf_bytes = generar_pdf(contingut, versio.num_versio, data_rev, data_comp,
+                                carpeta_codi=fitxa.art_codi)
 
         # Guardar a cache
         os.makedirs(cache_dir, exist_ok=True)

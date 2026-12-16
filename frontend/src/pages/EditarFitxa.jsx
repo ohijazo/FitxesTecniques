@@ -55,7 +55,9 @@ function EditarFitxa() {
       });
 
       toast.success('Versió desada correctament');
-      setShowDistModal(true);
+      // La fitxa per a client no es distribueix als destins
+      if (fitxa?.fitxa_base_id) navigate(`/fitxes/${id}`);
+      else setShowDistModal(true);
     } catch (err) {
       setError(err.message);
       toast.error(`Error desant: ${err.message}`);
@@ -148,7 +150,8 @@ function EditarFitxa() {
         </p>
       )}
 
-      <FitxaForm key={formKey} initialData={initialData} onSubmit={handleSubmit} isNew={false} versio={ultimaVersio} fitxaId={id} />
+      <FitxaForm key={formKey} initialData={initialData} onSubmit={handleSubmit} isNew={false} versio={ultimaVersio} fitxaId={id}
+        codiPdf={fitxa?.fitxa_base?.art_codi} />
 
       <ConfirmDialog
         obert={Boolean(pdfPendent)}

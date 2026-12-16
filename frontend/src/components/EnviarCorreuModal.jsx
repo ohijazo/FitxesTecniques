@@ -56,14 +56,17 @@ function EnviarCorreuModal({ fitxaIds, onClose, onEnviat }) {
 
   const enviables = fitxes.filter((f) => f.enviable);
   const noEnviables = fitxes.filter((f) => !f.enviable);
+  // Les comercialitzades adjunten sempre el PDF original; els idiomes només
+  // afecten les elaborades
+  const hiHaElaborades = enviables.some((f) => !f.comercialitzat);
   // Idiomes que té revisats almenys una de les fitxes
   const idiomesDisponibles = IDIOMES.filter((i) => enviables.some((f) => (f.idiomes_revisats || []).includes(i)));
   const toggleIdioma = (i) => setIdiomesSel((prev) => (prev.includes(i) ? prev.filter((x) => x !== i) : [...prev, i]));
   // PDFs que s'adjuntaran de cada fitxa (mateixa regla que el servidor)
-  const adjuntsDe = (f) => [
+  const adjuntsDe = (f) => (f.comercialitzat ? [f.nom_fitxer] : [
     ...IDIOMES.filter((i) => idiomesSel.includes(i) && (f.idiomes_revisats || []).includes(i))
-      .map((i) => `${f.art_codi}_${i.toUpperCase()}.pdf`),
-  ];
+      .map((i) => `${f.codi_pdf || f.art_codi}_${i.toUpperCase()}.pdf`),
+  ]);
   const totalAdjunts = enviables.reduce((n, f) => n + adjuntsDe(f).length, 0);
   const senseAdjunt = enviables.filter((f) => adjuntsDe(f).length === 0);
   const massaFitxes = info && totalAdjunts > info.max_adjunts;
@@ -165,7 +168,11 @@ function EnviarCorreuModal({ fitxaIds, onClose, onEnviat }) {
               <textarea rows={9} value={cos} onChange={(e) => setCos(e.target.value)} disabled={enviant} />
             </label>
 
-            {idiomesDisponibles.length === 0 ? (
+            {!hiHaElaborades ? (
+              <small style={{ display: 'block', marginBottom: '0.75rem', color: 'var(--gray-500)' }}>
+                Fitxes comercialitzades: s'adjunta el PDF original pujat.
+              </small>
+            ) : idiomesDisponibles.length === 0 ? (
               <div className="correu-avis correu-avis-error">
                 Cap de les fitxes seleccionades té cap traducció revisada. Només es poden enviar PDFs d'un
                 sol idioma amb la traducció revisada (pestanya Idiomes de cada fitxa).
@@ -180,7 +187,8 @@ function EnviarCorreuModal({ fitxaIds, onClose, onEnviat }) {
                     {i.toUpperCase()}
                   </label>
                 ))}
-                <small>S'adjunta un PDF per idioma (p.ex. 30150_CA.pdf). Només les traduccions revisades.</small>
+                <small>S'adjunta un PDF per idioma (p.ex. 30150_CA.pdf). Només les traduccions revisades.
+                  {enviables.some((f) => f.comercialitzat) && ' De les comercialitzades s\'adjunta el PDF original.'}</small>
               </fieldset>
             )}
 

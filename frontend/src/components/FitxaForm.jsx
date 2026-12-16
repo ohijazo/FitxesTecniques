@@ -988,7 +988,9 @@ function _clearDraft(key) {
   try { localStorage.removeItem(key); } catch (_) { /* ignorar */ }
 }
 
-function FitxaForm({ initialData, onSubmit, isNew, versio, fitxaId, bulkContext }) {
+// codiPdf: codi que s'imprimeix al PDF si no és l'art_codi (fitxa per a client
+// 60360-MC -> 60360). Per defecte, l'art_codi.
+function FitxaForm({ initialData, onSubmit, isNew, versio, fitxaId, bulkContext, codiPdf }) {
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [activeSection, setActiveSection] = useState(null);
@@ -1253,7 +1255,7 @@ function FitxaForm({ initialData, onSubmit, isNew, versio, fitxaId, bulkContext 
         ...form,
         contingut: {
           ...contingutNet,
-          codi_referencia: form.art_codi || contingut.codi_referencia,
+          codi_referencia: codiPdf || form.art_codi || contingut.codi_referencia,
           denominacio_comercial: contingut.denominacio_comercial || form.nom_producte,
         },
       });

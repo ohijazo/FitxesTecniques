@@ -67,7 +67,11 @@ def _preparar_fitxes(fitxa_ids):
             'motiu': None if versio else 'No té cap versió publicada',
             'versio_id': versio.id if versio else None,
             'num_versio': versio.num_versio if versio else None,
-            'nom_fitxer': f'{fitxa.art_codi}.pdf',
+            # Comercialitzades: s'adjunta el PDF original pujat (sense idioma)
+            'comercialitzat': (fitxa.tipus_producte or 'elaborat') == 'comercialitzat',
+            # Codi dels noms dels adjunts (fitxa per a client: el de la base)
+            'codi_pdf': fitxa.codi_pdf,
+            'nom_fitxer': f'{fitxa.codi_pdf}.pdf',
             # Idiomes que es poden adjuntar: només traduccions revisades
             'idiomes_revisats': _idiomes_revisats(fitxa, versio),
         }
@@ -183,13 +187,11 @@ def crear_enviament():
     if not ids:
         return jsonify({'error': "No hi ha cap fitxa seleccionada"}), 400
     # Només s'adjunten PDFs d'un sol idioma (traduccions revisades). El PDF
-    # principal (bilingüe) ja no s'envia.
+    # principal (bilingüe) ja no s'envia. Excepció: de les comercialitzades
+    # s'adjunta sempre el PDF original pujat.
     if data.get('incloure_principal'):
         return jsonify({'error': "Només es poden enviar PDFs d'un sol idioma: el PDF principal bilingüe ja no s'envia"}), 400
-    incloure_principal = False
     idiomes = [i for i in IDIOMES if i in (data.get('idiomes') or [])]
-    if not idiomes:
-        return jsonify({'error': "Cal triar almenys un idioma"}), 400
 
     cfg = _config_graph()
     if not all(cfg.values()):
@@ -205,10 +207,17 @@ def crear_enviament():
         llista = ', '.join(f"{f.get('art_codi', f['fitxa_id'])} ({f['motiu']})" for f in no_enviables)
         return jsonify({'error': f"No es poden enviar: {llista}"}), 400
 
-    # Adjunts per fitxa: [(idioma, nom_fitxer)], idioma None = PDF principal
+    if not idiomes and any(not f['comercialitzat'] for f in fitxes):
+        return jsonify({'error': "Cal triar almenys un idioma"}), 400
+
+    # Adjunts per fitxa: [(idioma, nom_fitxer)], idioma None = PDF original
+    # de les comercialitzades
     for f in fitxes:
-        f['adjunts'] = ([(None, f['nom_fitxer'])] if incloure_principal else []) + [
-            (i, f"{f['art_codi']}_{i.upper()}.pdf") for i in idiomes if i in f['idiomes_revisats']]
+        if f['comercialitzat']:
+            f['adjunts'] = [(None, f['nom_fitxer'])]
+        else:
+            f['adjunts'] = [(i, f"{f['codi_pdf']}_{i.upper()}.pdf")
+                            for i in idiomes if i in f['idiomes_revisats']]
     sense_adjunt = [f['art_codi'] for f in fitxes if not f['adjunts']]
     if sense_adjunt:
         return jsonify({'error': "Aquestes fitxes no tenen revisat cap dels idiomes triats: "

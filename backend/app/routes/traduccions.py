@@ -368,7 +368,7 @@ def pdf_idioma(fitxa_id, idioma):
 def _generar_pdf_traduccio(fitxa, versio, contingut_traduccio, idioma):
     from app.services.pdf_generator import generar_pdf
     contingut = srv.combinar(versio.contingut, contingut_traduccio, idioma)
-    contingut.setdefault('codi_referencia', fitxa.art_codi)
+    contingut.setdefault('codi_referencia', fitxa.codi_pdf)
     contingut.setdefault('denominacio_comercial', fitxa.nom_producte)
     data_comp = versio.data_comprovacio.strftime('%d/%m/%Y') if versio.data_comprovacio else ''
     if versio.data_revisio:
@@ -377,7 +377,8 @@ def _generar_pdf_traduccio(fitxa, versio, contingut_traduccio, idioma):
         data_rev = versio.created_at.strftime('%d/%m/%Y')
     else:
         data_rev = ''
-    return generar_pdf(contingut, versio.num_versio, data_rev, data_comp)
+    return generar_pdf(contingut, versio.num_versio, data_rev, data_comp,
+                       carpeta_codi=fitxa.art_codi)
 
 
 # ------------------------------------------------------------------

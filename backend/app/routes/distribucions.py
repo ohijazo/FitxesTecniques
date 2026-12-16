@@ -131,7 +131,7 @@ def _assegurar_pdf_idioma(fitxa, versio, idioma):
         raise ValueError(motiu)
 
     contingut = combinar(versio.contingut, t.contingut, idioma)
-    contingut.setdefault('codi_referencia', fitxa.art_codi)
+    contingut.setdefault('codi_referencia', fitxa.codi_pdf)
     contingut.setdefault('denominacio_comercial', fitxa.nom_producte)
     # Mateix criteri de dates que el PDF principal distribuït
     data_rev = ''
@@ -142,7 +142,8 @@ def _assegurar_pdf_idioma(fitxa, versio, idioma):
     data_comp = (versio.data_comprovacio.strftime('%d/%m/%Y')
                  if versio.data_comprovacio else data_rev)
 
-    pdf_bytes = generar_pdf(contingut, versio.num_versio, data_rev, data_comp)
+    pdf_bytes = generar_pdf(contingut, versio.num_versio, data_rev, data_comp,
+                            carpeta_codi=fitxa.art_codi)
     upload_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), '..',
                               'uploads', fitxa.art_codi, f'v{versio.num_versio}')
     os.makedirs(upload_dir, exist_ok=True)
@@ -173,7 +174,7 @@ def _assegurar_pdf(fitxa, versio, idioma=None):
 
     contingut = versio.contingut or {}
     if 'codi_referencia' not in contingut:
-        contingut['codi_referencia'] = fitxa.art_codi
+        contingut['codi_referencia'] = fitxa.codi_pdf
     if 'denominacio_comercial' not in contingut:
         contingut['denominacio_comercial'] = fitxa.nom_producte
 
@@ -185,7 +186,8 @@ def _assegurar_pdf(fitxa, versio, idioma=None):
     data_comp = (versio.data_comprovacio.strftime('%d/%m/%Y')
                  if versio.data_comprovacio else data_rev)
 
-    pdf_bytes = generar_pdf(contingut, versio.num_versio, data_rev, data_comp)
+    pdf_bytes = generar_pdf(contingut, versio.num_versio, data_rev, data_comp,
+                            carpeta_codi=fitxa.art_codi)
 
     upload_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), '..',
                               'uploads', fitxa.art_codi, f'v{versio.num_versio}')
@@ -398,6 +400,9 @@ def distribuir_desti(fitxa_id, desti_id):
 
     if not desti.actiu:
         return jsonify({'error': f"El destí '{desti.nom}' està desactivat"}), 400
+
+    if fitxa.fitxa_base_id:
+        return jsonify({'error': "Aquesta fitxa és per al client: s'envia per correu, no es distribueix als destins"}), 400
 
     versio_activa = VersioFitxa.query.filter_by(
         fitxa_id=fitxa_id, activa=True

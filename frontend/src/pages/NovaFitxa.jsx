@@ -16,6 +16,9 @@ function clausCertificacio(urls) {
   );
 }
 
+// Sufix del codi intern de la fitxa elaborada per al client (60360 -> 60360-MC)
+const SUFIX_CLIENT = '-MC';
+
 function NovaFitxa() {
   const navigate = useNavigate();
   const toast = useToast();
@@ -68,17 +71,36 @@ function NovaFitxa() {
     }
   };
 
+  // Fitxa comercialitzada existent (p.ex. la del fabricant): el Word és la
+  // nostra fitxa elaborada per al client, que va a una fitxa a part enllaçada
+  // (60360-MC). Si ja existeix, s'hi crea una versió nova.
+  const existentComercial = (wordExistent?.fitxa?.tipus_producte || 'elaborat') === 'comercialitzat';
+  const variantClientExistent = existentComercial ? wordExistent?.fitxa?.variants_client?.[0] : null;
+
   /** Confirmat que la fitxa ja existeix: crear-hi una versió nova des del Word. */
   const continuarAmbFitxaExistent = async () => {
     const data = wordExistent;
     setWordExistent(null);
     if (!data) return;
 
+    if (existentComercial && !variantClientExistent) {
+      // Crear la fitxa per al client amb les dades del Word
+      setWordResult({
+        ...data,
+        art_codi: `${data.fitxa.art_codi}${SUFIX_CLIENT}`,
+        nom_producte: data.dades_extretes?.denominacio_comercial || '',
+        fitxaBase: { id: data.fitxa.id, art_codi: data.fitxa.art_codi },
+      });
+      setMode('manual');
+      return;
+    }
+    const destiId = variantClientExistent ? variantClientExistent.id : data.fitxa.id;
+
     // Si hi havia imatges al Word, associar-les a la fitxa existent
     const imatgesCert = {};
     if (data.imatges_temp_token) {
       try {
-        const res = await api.imatgesFromTemp(data.fitxa.id, data.imatges_temp_token);
+        const res = await api.imatgesFromTemp(destiId, data.imatges_temp_token);
         if (res.total > 0) {
           // Referenciar-les al contingut (mateixa convencio que CertImageEditor):
           // sense aixo la imatge queda al disc pero no es veu enlloc.
@@ -89,7 +111,7 @@ function NovaFitxa() {
         toast.error(`Error associant imatges: ${err.message}`);
       }
     }
-    navigate(`/fitxes/${data.fitxa.id}/editar`, {
+    navigate(`/fitxes/${destiId}/editar`, {
       state: { dadesWord: {
         ...data.dades_extretes,
         ...imatgesCert,
@@ -114,17 +136,29 @@ function NovaFitxa() {
         data_comprovacio: formData.data_comprovacio || '',
         // Token de les imatges extretes del Word per moure-les a la fitxa
         imatges_temp_token: wordResult?.imatges_temp_token || null,
+        // Fitxa per a client enllaçada a la comercialitzada
+        ...(wordResult?.fitxaBase ? { fitxa_base_id: wordResult.fitxaBase.id } : {}),
       });
 
       toast.success('Fitxa creada correctament');
       if (wordResult?.imatges_temp_token && wordResult?.imatges_temp_noms?.length) {
         toast.success(`${wordResult.imatges_temp_noms.length} imatge(s) del Word importades`);
       }
+      // La fitxa per a client no es distribueix: no preguntar-ho
+      if (wordResult?.fitxaBase) {
+        navigate(`/fitxes/${fitxa.id}`);
+        return;
+      }
       setNovaFitxaId(fitxa.id);
       setNovaFitxaCodi(fitxa.art_codi);
     } catch (err) {
-      setError(err.message);
-      toast.error(`Error creant: ${err.message}`);
+      const existent = err.status === 409 ? err.body?.existent : null;
+      const msg = existent?.tipus_producte === 'comercialitzat'
+        ? `${err.message}: és un producte comercialitzat. Per crear-hi la fitxa elaborada per al client `
+          + `(${formData.art_codi}${SUFIX_CLIENT}), torna enrere i puja el Word.`
+        : err.message;
+      setError(msg);
+      toast.error(`Error creant: ${msg}`);
     }
   };
 
@@ -232,18 +266,36 @@ function NovaFitxa() {
         <ConfirmDialog
           obert={Boolean(wordExistent)}
           titol="Aquesta fitxa ja existeix"
-          textConfirmar="Crear una versió nova"
+          textConfirmar={existentComercial && !variantClientExistent
+            ? 'Crear la fitxa per al client'
+            : 'Crear una versió nova'}
           onConfirmar={continuarAmbFitxaExistent}
           onCancelar={() => setWordExistent(null)}
         >
           <p style={{ margin: '0 0 0.5rem' }}>
             Ja hi ha una fitxa amb el codi <strong>{wordExistent?.fitxa?.art_codi}</strong>
-            {wordExistent?.fitxa?.nom_producte ? <> ({wordExistent.fitxa.nom_producte})</> : null}.
+            {wordExistent?.fitxa?.nom_producte ? <> ({wordExistent.fitxa.nom_producte})</> : null}
+            {existentComercial ? <>, de <strong>producte comercialitzat</strong> (PDF del fabricant)</> : null}.
           </p>
-          <p style={{ margin: 0 }}>
-            Es pot obrir l'editor amb les dades d'aquest Word per crear-hi una versió nova.
-            La versió actual es conserva a l'historial.
-          </p>
+          {!existentComercial ? (
+            <p style={{ margin: 0 }}>
+              Es pot obrir l'editor amb les dades d'aquest Word per crear-hi una versió nova.
+              La versió actual es conserva a l'historial.
+            </p>
+          ) : variantClientExistent ? (
+            <p style={{ margin: 0 }}>
+              La fitxa elaborada per al client d'aquest producte és la <strong>{variantClientExistent.art_codi}</strong>.
+              S'obrirà l'editor amb les dades d'aquest Word per crear-hi una versió nova.
+              La fitxa del fabricant no es toca.
+            </p>
+          ) : (
+            <p style={{ margin: 0 }}>
+              Es crearà la nostra fitxa elaborada per al client com a fitxa a part, amb el codi{' '}
+              <strong>{wordExistent?.fitxa?.art_codi}{SUFIX_CLIENT}</strong>, enllaçada a la del fabricant.
+              Al PDF hi sortirà el codi <strong>{wordExistent?.fitxa?.art_codi}</strong>. No es distribueix
+              als destins: s'envia per correu. La fitxa del fabricant no es toca.
+            </p>
+          )}
         </ConfirmDialog>
       </>
     );
@@ -377,8 +429,16 @@ function NovaFitxa() {
       </div>
       {error && <p style={{ color: 'var(--danger)' }}>{error}</p>}
       {wordResult && <p style={{ color: 'var(--success)' }}>Dades extretes del Word correctament.</p>}
+      {wordResult?.fitxaBase && (
+        <div className="correu-avis" style={{ marginBottom: '1rem' }}>
+          Fitxa elaborada per al client, enllaçada a la fitxa comercialitzada{' '}
+          <strong>{wordResult.fitxaBase.art_codi}</strong>. Al PDF hi sortirà el codi{' '}
+          <strong>{wordResult.fitxaBase.art_codi}</strong>.
+        </div>
+      )}
 
-      <FitxaForm initialData={initialData} onSubmit={handleCrear} isNew={true} />
+      <FitxaForm initialData={initialData} onSubmit={handleCrear} isNew={true}
+        codiPdf={wordResult?.fitxaBase?.art_codi} />
 
       {novaFitxaId && (
         <DistribuirModal

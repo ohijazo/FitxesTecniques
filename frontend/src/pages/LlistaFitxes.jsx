@@ -326,6 +326,11 @@ function LlistaFitxes({ usuari }) {
                           Comercial
                         </span>
                       )}
+                      {f.fitxa_base_id && (
+                        <span className="badge" style={{ marginLeft: '0.5rem', background: '#e3f2fd', color: '#1565c0', fontSize: '0.7rem', padding: '0.1rem 0.4rem' }} title="Fitxa elaborada per al client, enllaçada a la fitxa comercialitzada del fabricant. No es distribueix als destins">
+                          Per a client
+                        </span>
+                      )}
                     </td>
                     <td style={{ textAlign: 'center', color: 'var(--gray-600)', fontWeight: 600 }}>
                       {f.versio_activa != null ? f.versio_activa : '-'}
