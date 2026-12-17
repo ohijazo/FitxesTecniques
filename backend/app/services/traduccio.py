@@ -179,15 +179,25 @@ def _separar_parametre(text, idioma):
     return '<br>'.join(linies)
 
 
+# Valor numèric ('1,93 g', '< 1,00 g'): no depèn de l'idioma
+_VALOR_NUMERIC_RE = re.compile(r'^[<>≤≥≈~±]?\s*\d')
+
+
 def _separar_valor(valor, idioma):
     """Valor de taula en dues línies diferents ('No detectado / 25g' i
-    'No detectat / 25g'): es queda la línia de l'idioma. Si no, None (no es toca)."""
+    'No detectat / 25g'): es queda la línia de l'idioma. Si no, None (no es toca).
+
+    Dues línies numèriques ('1,93 g' i '0,41 g') són els valors de dues
+    subfiles (Grasas / De las cuales saturadas), no dos idiomes: es conserven.
+    """
     if not valor or not isinstance(valor, str):
         return None
     linies = [x.strip() for x in valor.split('\n') if x.strip()]
-    if len(linies) == 2 and linies[0] != linies[1]:
-        return linies[0] if idioma == 'es' else linies[1]
-    return None
+    if len(linies) != 2 or linies[0] == linies[1]:
+        return None
+    if all(_VALOR_NUMERIC_RE.match(_TAG_RE.sub('', x).strip()) for x in linies):
+        return None
+    return linies[0] if idioma == 'es' else linies[1]
 
 
 def separar_bilingue(contingut, idioma):

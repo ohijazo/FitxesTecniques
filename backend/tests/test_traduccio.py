@@ -79,6 +79,24 @@ def test_separar_bilingue_taules():
     assert dubtosos == ['microbiologiques']
 
 
+def test_separar_bilingue_nutricionals_amb_subfila():
+    contingut = {'valors_nutricionals': [
+        {'parametre': 'Grasas / Grasses\nDe las cuales saturadas / De les quals saturades',
+         'valor': '1,93 g\n0,41 g'},
+        {'parametre': 'Hidratos de Carbono / Hidrats de Carboni\nDe los cuales azúcares / Dels quals sucres',
+         'valor': '70 g\n< 1,00 g'},
+    ]}
+    es, dubtosos = separar_bilingue(contingut, 'es')
+    ca, _ = separar_bilingue(contingut, 'ca')
+    assert es['valors_nutricionals'] == [
+        {'parametre': 'Grasas<br>De las cuales saturadas'},
+        {'parametre': 'Hidratos de Carbono<br>De los cuales azúcares'}]
+    assert ca['valors_nutricionals'] == [
+        {'parametre': 'Grasses<br>De les quals saturades'},
+        {'parametre': 'Hidrats de Carboni<br>Dels quals sucres'}]
+    assert dubtosos == []
+
+
 def test_separar_text_amb_nota_gris_bilingue_dins_una_marca():
     span = '<span style="font-size: 0.75em; color: #595959; font-style: italic;">'
     text = ('<p>En saco de papel de 2 capas, de 25 kg / En sac de paper de 2 capes, de 25 kg. '
